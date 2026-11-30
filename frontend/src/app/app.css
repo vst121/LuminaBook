@@ -866,7 +866,6 @@
   padding: 14px 16px;
   background: #f0f4ed;
   border-left: 3px solid #779174;
-  border-radius: 0 8px 8px 0;
 }
 
 .blueprint-thesis p {
@@ -1116,7 +1115,7 @@
 .study-tabs {
   margin-top: 18px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   border-bottom: 1px solid var(--line);
 }
 

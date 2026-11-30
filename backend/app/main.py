@@ -5,6 +5,7 @@ import io
 import json
 import os
 import posixpath
+import re
 import sqlite3
 import uuid
 import zipfile
@@ -17,7 +18,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -81,6 +82,15 @@ def initialize_database() -> None:
                 book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
                 content_json TEXT NOT NULL,
                 updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS book_search_indexes (
+                book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+                indexed_at TEXT NOT NULL
+            );
+            CREATE VIRTUAL TABLE IF NOT EXISTS book_search_content USING fts5(
+                book_id UNINDEXED,
+                anchor_number UNINDEXED,
+                content
             );
             """
         )
@@ -333,6 +343,121 @@ def get_epub_chapter_count(content: bytes) -> int:
     if chapter_count < 1:
         raise HTTPException(status_code=400, detail="The EPUB contains no readable chapters")
     return chapter_count
+
+
+def iter_book_text(book: sqlite3.Row) -> Iterator[tuple[int, str]]:
+    file_path = UPLOAD_DIR / book["stored_filename"]
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Stored book file is missing")
+
+    if book["file_type"] == "pdf":
+        try:
+            reader = PdfReader(str(file_path), strict=False)
+            for page_number, page in enumerate(reader.pages, start=1):
+                text = " ".join((page.extract_text() or "").split())
+                if text:
+                    yield page_number, text
+        except (PdfReadError, ValueError, OSError) as exc:
+            raise HTTPException(
+                status_code=422, detail="Text could not be extracted from this PDF"
+            ) from exc
+        return
+
+    try:
+        with zipfile.ZipFile(file_path) as archive:
+            container = ElementTree.fromstring(archive.read("META-INF/container.xml"))
+            rootfile = container.find(".//{*}rootfile")
+            package_path = rootfile.get("full-path") if rootfile is not None else None
+            if not package_path:
+                raise ValueError("Missing EPUB package document")
+            package = ElementTree.fromstring(archive.read(package_path))
+            manifest = package.find(".//{*}manifest")
+            spine = package.find(".//{*}spine")
+            if manifest is None or spine is None:
+                raise ValueError("Missing EPUB manifest or spine")
+            manifest_items = {
+                item.get("id"): item for item in manifest.findall("{*}item")
+            }
+            for chapter_number, itemref in enumerate(
+                spine.findall("{*}itemref"), start=1
+            ):
+                item = manifest_items.get(itemref.get("idref"))
+                if item is None or item.get("media-type") not in {
+                    "application/xhtml+xml",
+                    "text/html",
+                }:
+                    continue
+                href = item.get("href")
+                if not href:
+                    continue
+                chapter_path = posixpath.normpath(
+                    posixpath.join(
+                        posixpath.dirname(package_path), href.split("#", 1)[0]
+                    )
+                )
+                chapter = ElementTree.fromstring(archive.read(chapter_path))
+                text = " ".join(" ".join(chapter.itertext()).split())
+                if text:
+                    yield chapter_number, text
+    except (
+        zipfile.BadZipFile,
+        KeyError,
+        RuntimeError,
+        TypeError,
+        UnicodeDecodeError,
+        ElementTree.ParseError,
+        ValueError,
+    ) as exc:
+        raise HTTPException(
+            status_code=422, detail="Text could not be extracted from this EPUB"
+        ) from exc
+
+
+def ensure_book_search_index(book: sqlite3.Row) -> None:
+    book_id = str(book["id"])
+    with database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        indexed = connection.execute(
+            "SELECT 1 FROM book_search_indexes WHERE book_id = ?", (book_id,)
+        ).fetchone()
+        if indexed is not None:
+            return
+
+        connection.execute(
+            "DELETE FROM book_search_content WHERE book_id = ?", (book_id,)
+        )
+        indexed_pages = 0
+        for anchor_number, text in iter_book_text(book):
+            connection.execute(
+                """
+                INSERT INTO book_search_content (book_id, anchor_number, content)
+                VALUES (?, ?, ?)
+                """,
+                (book_id, anchor_number, text),
+            )
+            indexed_pages += 1
+        if indexed_pages == 0:
+            raise HTTPException(
+                status_code=422,
+                detail="This book has no extractable text. Scanned PDFs require OCR first.",
+            )
+        connection.execute(
+            "INSERT INTO book_search_indexes (book_id, indexed_at) VALUES (?, ?)",
+            (book_id, datetime.now(timezone.utc).isoformat()),
+        )
+
+
+def make_search_snippet(content: str, term: str) -> str:
+    match_index = content.casefold().find(term)
+    if match_index < 0:
+        return content[:220]
+    start = max(0, match_index - 80)
+    end = min(len(content), start + 220)
+    return (
+        ("…" if start > 0 else "")
+        + content[start:end]
+        + ("…" if end < len(content) else "")
+    )
 
 
 def extract_reading_sources(book: sqlite3.Row) -> list[dict[str, object]]:
@@ -694,6 +819,44 @@ async def generate_reading_blueprint(book_id: str) -> dict[str, object]:
             (book_id, content_json, updated_at),
         )
     return {**blueprint.model_dump(mode="json"), "updated_at": updated_at}
+
+
+@app.get("/api/books/{book_id}/search")
+def search_book(
+    book_id: str, q: str = Query(min_length=1, max_length=120)
+) -> list[dict[str, object]]:
+    book = get_book(book_id)
+    terms = re.findall(r"\w+", q.casefold())
+    if not terms:
+        raise HTTPException(
+            status_code=422, detail="Enter at least one searchable word."
+        )
+
+    ensure_book_search_index(book)
+    match_query = " AND ".join(f'"{term}"' for term in terms)
+    with database() as connection:
+        rows = connection.execute(
+            """
+            SELECT anchor_number, content
+            FROM book_search_content
+            WHERE book_search_content MATCH ? AND book_id = ?
+            ORDER BY CAST(anchor_number AS INTEGER)
+            LIMIT 100
+            """,
+            (match_query, book_id),
+        ).fetchall()
+
+    results = []
+    for row in rows:
+        anchor_number = int(row["anchor_number"])
+        results.append(
+            {
+                "page_number": anchor_number if book["file_type"] == "pdf" else None,
+                "chapter_number": anchor_number if book["file_type"] == "epub" else None,
+                "snippet": make_search_snippet(row["content"], terms[0]),
+            }
+        )
+    return results
 
 
 @app.get("/api/books/{book_id}/annotations")

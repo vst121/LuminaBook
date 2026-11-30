@@ -52,3 +52,9 @@ export interface ReadingBlueprint {
   skim: BlueprintFocus[];
   updated_at: string;
 }
+
+export interface BookSearchResult {
+  page_number: number | null;
+  chapter_number: number | null;
+  snippet: string;
+}

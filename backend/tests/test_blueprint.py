@@ -9,6 +9,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from app import main
 from app.main import (
@@ -177,6 +179,140 @@ class ReadingBlueprintTests(unittest.TestCase):
         self.assertEqual(generated["claims"][0]["anchors"][0]["chapter_number"], 1)
         self.assertEqual(saved["thesis"], generated["thesis"])
         self.assertIn("updated_at", saved)
+
+    def test_epub_search_indexes_full_text_and_links_to_its_chapter(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            upload_dir = data_dir / "books"
+            database_path = data_dir / "luminabook.sqlite3"
+            book_id = "epub-search-test"
+            book_path = upload_dir / f"{book_id}.epub"
+            with (
+                patch.object(main, "DATA_DIR", data_dir),
+                patch.object(main, "UPLOAD_DIR", upload_dir),
+                patch.object(main, "DATABASE_PATH", database_path),
+            ):
+                main.initialize_database()
+                with zipfile.ZipFile(book_path, "w") as archive:
+                    archive.writestr(
+                        "mimetype",
+                        "application/epub+zip",
+                        compress_type=zipfile.ZIP_STORED,
+                    )
+                    archive.writestr(
+                        "META-INF/container.xml",
+                        '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>',
+                    )
+                    archive.writestr(
+                        "book.opf",
+                        '<package xmlns="http://www.idpf.org/2007/opf"><manifest><item id="one" href="one.xhtml" media-type="application/xhtml+xml"/><item id="two" href="two.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>',
+                    )
+                    archive.writestr(
+                        "one.xhtml",
+                        "<html><body><p>Agent architecture basics.</p></body></html>",
+                    )
+                    archive.writestr(
+                        "two.xhtml",
+                        "<html><body><p>Agent evaluation improves system reliability.</p></body></html>",
+                    )
+                with main.database() as connection:
+                    connection.execute(
+                        """
+                        INSERT INTO books
+                            (id, title, original_filename, stored_filename, total_pages, current_page, file_type, progress_percent, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            book_id,
+                            "Searchable EPUB",
+                            "searchable.epub",
+                            book_path.name,
+                            2,
+                            1,
+                            "epub",
+                            0,
+                            "2026-01-01T00:00:00+00:00",
+                        ),
+                    )
+
+                results = main.search_book(book_id, "agent reliability")
+                book_path.unlink()
+                cached_results = main.search_book(book_id, "agent reliability")
+                with self.assertRaises(HTTPException) as error:
+                    main.search_book(book_id, "+++")
+                self.assertEqual(error.exception.status_code, 422)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["chapter_number"], 2)
+        self.assertIn("evaluation", results[0]["snippet"])
+        self.assertEqual(cached_results, results)
+
+    def test_pdf_search_indexes_text_and_links_to_its_page(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            upload_dir = data_dir / "books"
+            database_path = data_dir / "luminabook.sqlite3"
+            book_id = "pdf-search-test"
+            book_path = upload_dir / f"{book_id}.pdf"
+            with (
+                patch.object(main, "DATA_DIR", data_dir),
+                patch.object(main, "UPLOAD_DIR", upload_dir),
+                patch.object(main, "DATABASE_PATH", database_path),
+            ):
+                main.initialize_database()
+                writer = PdfWriter()
+                for text in (
+                    "Agent design foundations.",
+                    "Evaluation measures agent reliability.",
+                ):
+                    page = writer.add_blank_page(width=612, height=792)
+                    font = DictionaryObject(
+                        {
+                            NameObject("/Type"): NameObject("/Font"),
+                            NameObject("/Subtype"): NameObject("/Type1"),
+                            NameObject("/BaseFont"): NameObject("/Helvetica"),
+                        }
+                    )
+                    font_reference = writer._add_object(font)
+                    page[NameObject("/Resources")] = DictionaryObject(
+                        {
+                            NameObject("/Font"): DictionaryObject(
+                                {NameObject("/F1"): font_reference}
+                            )
+                        }
+                    )
+                    content = DecodedStreamObject()
+                    content.set_data(
+                        f"BT /F1 14 Tf 50 700 Td ({text}) Tj ET".encode()
+                    )
+                    page[NameObject("/Contents")] = writer._add_object(content)
+                with book_path.open("wb") as file:
+                    writer.write(file)
+                with main.database() as connection:
+                    connection.execute(
+                        """
+                        INSERT INTO books
+                            (id, title, original_filename, stored_filename, total_pages, current_page, file_type, progress_percent, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            book_id,
+                            "Searchable PDF",
+                            "searchable.pdf",
+                            book_path.name,
+                            2,
+                            1,
+                            "pdf",
+                            0,
+                            "2026-01-01T00:00:00+00:00",
+                        ),
+                    )
+                results = main.search_book(book_id, "evaluation reliability")
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["page_number"], 2)
+        self.assertIsNone(results[0]["chapter_number"])
+        self.assertIn("Evaluation", results[0]["snippet"])
 
 
 if __name__ == "__main__":

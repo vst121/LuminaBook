@@ -188,13 +188,17 @@
           </div>
         </section>
 
-        <aside class="study-panel" aria-label="Page notes and links">
+        <aside class="study-panel" aria-label="Study space and book search">
           <div class="study-panel-heading">
             <div>
               <span class="eyebrow">YOUR STUDY SPACE</span>
               <h2>{{ book.file_type === 'pdf' ? 'Page ' + currentPage() : 'Location ' + currentLocation() }}</h2>
             </div>
-            <span class="page-badge">{{ currentAnnotations().length }} {{ selectedTab() }}</span>
+            @if (selectedTab() === 'search') {
+              <span class="page-badge">{{ isSearchingBook() ? 'Searching…' : searchResults().length + (searchResults().length === 1 ? ' match' : ' matches') }}</span>
+            } @else {
+              <span class="page-badge">{{ currentAnnotations().length }} {{ selectedTab() }}</span>
+            }
           </div>
 
           <div class="study-tabs" role="tablist" aria-label="Study items">
@@ -204,49 +208,90 @@
             <button type="button" role="tab" [attr.aria-selected]="selectedTab() === 'links'" [class.active]="selectedTab() === 'links'" (click)="selectedTab.set('links')">
               Links <span>{{ linkCount() }}</span>
             </button>
+            <button type="button" role="tab" [attr.aria-selected]="selectedTab() === 'search'" [class.active]="selectedTab() === 'search'" (click)="selectedTab.set('search')">
+              Find <span aria-hidden="true">⌕</span>
+            </button>
           </div>
 
-          <form class="annotation-form" (submit)="saveAnnotation($event)">
-            @if (selectedTab() === 'notes') {
-              <label for="note-text">Add a note to this page</label>
-              <textarea id="note-text" name="note" [(ngModel)]="noteText" placeholder="Capture an idea, question, or key takeaway…" maxlength="5000" required></textarea>
-              <button type="submit" class="button button-primary form-submit" [disabled]="isSavingAnnotation() || !noteText.trim() || (book.file_type === 'epub' && !currentEpubCfi())">
-                {{ isSavingAnnotation() ? 'Saving…' : 'Save note' }}
+          @if (selectedTab() === 'search') {
+            <form class="annotation-form" (submit)="searchBook($event)">
+              <label for="book-search-query">Search the full text</label>
+              <input id="book-search-query" name="bookSearchQuery" type="search" [(ngModel)]="bookSearchQuery" placeholder="Enter search terms…" maxlength="120" required [disabled]="isSearchingBook() || isLoadingPdf()">
+              <button type="submit" class="button button-primary form-submit" [disabled]="isSearchingBook() || isLoadingPdf() || !bookSearchQuery.trim()">
+                {{ isSearchingBook() ? 'Searching…' : 'Search book' }}
               </button>
-            } @else {
-              <label for="link-title">Save a useful link</label>
-              <input id="link-title" name="linkTitle" type="text" [(ngModel)]="linkText" placeholder="Link title" maxlength="5000" required>
-              <input name="linkUrl" type="url" [(ngModel)]="linkUrl" placeholder="https://…" maxlength="2048" required aria-label="Link URL">
-              <button type="submit" class="button button-primary form-submit" [disabled]="isSavingAnnotation() || !linkText.trim() || !linkUrl.trim() || (book.file_type === 'epub' && !currentEpubCfi())">
-                {{ isSavingAnnotation() ? 'Saving…' : 'Save link' }}
-              </button>
-            }
-          </form>
+            </form>
 
-          <div class="annotation-list">
-            @for (annotation of currentAnnotations(); track annotation.id) {
-              <article class="annotation-card">
-                <div class="annotation-meta">
-                  <span>{{ annotation.created_at | date:'MMM d, y' }}</span>
-                  <button type="button" class="icon-button delete-button" aria-label="Delete item" (click)="deleteAnnotation(annotation)">×</button>
-                </div>
-                @if (annotation.type === 'link' && annotation.url) {
-                  <a class="annotation-link" [href]="annotation.url" target="_blank" rel="noopener noreferrer">
-                    <span>{{ annotation.text }}</span><span aria-hidden="true">↗</span>
-                  </a>
-                  <span class="link-url">{{ annotation.url }}</span>
-                } @else {
-                  <p>{{ annotation.text }}</p>
+            <div class="annotation-list search-results" aria-live="polite">
+              @if (isSearchingBook()) {
+                <div class="empty-annotations"><span class="spinner"></span><strong>Searching this book…</strong></div>
+              } @else if (searchResults().length > 0) {
+                @for (result of searchResults(); track $index) {
+                  <article class="annotation-card">
+                    <div class="blueprint-references">
+                      <button type="button" (click)="goToSearchResult(result)">
+                        {{ result.page_number !== null ? 'Page ' + result.page_number : 'Chapter ' + result.chapter_number }}
+                      </button>
+                    </div>
+                    <p>{{ result.snippet }}</p>
+                  </article>
                 }
-              </article>
-            } @empty {
-              <div class="empty-annotations">
-                <span class="empty-note-icon">{{ selectedTab() === 'notes' ? '✎' : '↗' }}</span>
-                <strong>No {{ selectedTab() }} on this page yet</strong>
-                <span>{{ selectedTab() === 'notes' ? 'Save a thought as you read.' : 'Keep related resources close by.' }}</span>
-              </div>
-            }
-          </div>
+              } @else if (hasSearchedBook()) {
+                <div class="empty-annotations">
+                  <strong>No matches found</strong>
+                  <span>Try a different word or phrase.</span>
+                </div>
+              } @else {
+                <div class="empty-annotations">
+                  <span class="empty-note-icon" aria-hidden="true">⌕</span>
+                  <strong>Find a passage in this book</strong>
+                  <span>Search every page or chapter, then jump to a result.</span>
+                </div>
+              }
+            </div>
+          } @else {
+            <form class="annotation-form" (submit)="saveAnnotation($event)">
+              @if (selectedTab() === 'notes') {
+                <label for="note-text">Add a note to this page</label>
+                <textarea id="note-text" name="note" [(ngModel)]="noteText" placeholder="Capture an idea, question, or key takeaway…" maxlength="5000" required></textarea>
+                <button type="submit" class="button button-primary form-submit" [disabled]="isSavingAnnotation() || !noteText.trim() || (book.file_type === 'epub' && !currentEpubCfi())">
+                  {{ isSavingAnnotation() ? 'Saving…' : 'Save note' }}
+                </button>
+              } @else {
+                <label for="link-title">Save a useful link</label>
+                <input id="link-title" name="linkTitle" type="text" [(ngModel)]="linkText" placeholder="Link title" maxlength="5000" required>
+                <input name="linkUrl" type="url" [(ngModel)]="linkUrl" placeholder="https://…" maxlength="2048" required aria-label="Link URL">
+                <button type="submit" class="button button-primary form-submit" [disabled]="isSavingAnnotation() || !linkText.trim() || !linkUrl.trim() || (book.file_type === 'epub' && !currentEpubCfi())">
+                  {{ isSavingAnnotation() ? 'Saving…' : 'Save link' }}
+                </button>
+              }
+            </form>
+
+            <div class="annotation-list">
+              @for (annotation of currentAnnotations(); track annotation.id) {
+                <article class="annotation-card">
+                  <div class="annotation-meta">
+                    <span>{{ annotation.created_at | date:'MMM d, y' }}</span>
+                    <button type="button" class="icon-button delete-button" aria-label="Delete item" (click)="deleteAnnotation(annotation)">×</button>
+                  </div>
+                  @if (annotation.type === 'link' && annotation.url) {
+                    <a class="annotation-link" [href]="annotation.url" target="_blank" rel="noopener noreferrer">
+                      <span>{{ annotation.text }}</span><span aria-hidden="true">↗</span>
+                    </a>
+                    <span class="link-url">{{ annotation.url }}</span>
+                  } @else {
+                    <p>{{ annotation.text }}</p>
+                  }
+                </article>
+              } @empty {
+                <div class="empty-annotations">
+                  <span class="empty-note-icon">{{ selectedTab() === 'notes' ? '✎' : '↗' }}</span>
+                  <strong>No {{ selectedTab() }} on this page yet</strong>
+                  <span>{{ selectedTab() === 'notes' ? 'Save a thought as you read.' : 'Keep related resources close by.' }}</span>
+                </div>
+              }
+            </div>
+          }
         </aside>
       </div>
     </main>

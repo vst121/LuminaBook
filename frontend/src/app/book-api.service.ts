@@ -1,7 +1,13 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
-import type { Annotation, AnnotationInput, Book, ReadingBlueprint } from './book.model';
+import type {
+  Annotation,
+  AnnotationInput,
+  Book,
+  BookSearchResult,
+  ReadingBlueprint,
+} from './book.model';
 
 @Injectable({ providedIn: 'root' })
 export class BookApiService {
@@ -53,5 +59,11 @@ export class BookApiService {
 
   generateBlueprint(bookId: string): Observable<ReadingBlueprint> {
     return this.http.post<ReadingBlueprint>(`${this.baseUrl}/books/${bookId}/blueprint`, {});
+  }
+
+  searchBook(bookId: string, query: string): Observable<BookSearchResult[]> {
+    return this.http.get<BookSearchResult[]>(`${this.baseUrl}/books/${bookId}/search`, {
+      params: { q: query },
+    });
   }
 }

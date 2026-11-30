@@ -4,7 +4,13 @@ import { Component, computed, ElementRef, inject, signal, ViewChild } from '@ang
 import { FormsModule } from '@angular/forms';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import type { Book as EpubBook, Location as EpubLocation, Rendition } from 'epubjs';
-import { Annotation, BlueprintAnchor, Book, ReadingBlueprint } from './book.model';
+import {
+  Annotation,
+  BlueprintAnchor,
+  Book,
+  BookSearchResult,
+  ReadingBlueprint,
+} from './book.model';
 import { BookApiService } from './book-api.service';
 
 @Component({
@@ -50,13 +56,17 @@ export class App {
   protected readonly isBlueprintExpanded = signal(false);
   protected readonly isLoadingBlueprint = signal(false);
   protected readonly isGeneratingBlueprint = signal(false);
-  protected readonly selectedTab = signal<'notes' | 'links'>('notes');
+  protected readonly searchResults = signal<BookSearchResult[]>([]);
+  protected readonly isSearchingBook = signal(false);
+  protected readonly hasSearchedBook = signal(false);
+  protected readonly selectedTab = signal<'notes' | 'links' | 'search'>('notes');
   protected readonly isLoading = signal(true);
   protected readonly isUploading = signal(false);
   protected readonly isSavingAnnotation = signal(false);
   protected readonly isLoadingPdf = signal(false);
   protected readonly errorMessage = signal('');
   protected readonly searchQuery = signal('');
+  protected bookSearchQuery = '';
   protected noteText = '';
   protected linkText = '';
   protected linkUrl = '';
@@ -86,8 +96,11 @@ export class App {
 
   protected readonly currentAnnotations = computed(() => {
     const book = this.activeBook();
+    const tab = this.selectedTab();
+    if (tab === 'search') return [];
+    const annotationType = tab === 'notes' ? 'note' : 'link';
     return this.annotations().filter((item) => {
-      if (item.type !== (this.selectedTab() === 'notes' ? 'note' : 'link')) return false;
+      if (item.type !== annotationType) return false;
       if (book?.file_type !== 'epub') return item.page_number === this.currentPage();
       return item.page_number === this.currentLocation();
     });
@@ -153,6 +166,10 @@ export class App {
     this.currentEpubCfi.set('');
     this.readingPercent.set(book.progress_percent);
     this.annotations.set([]);
+    this.searchResults.set([]);
+    this.bookSearchQuery = '';
+    this.isSearchingBook.set(false);
+    this.hasSearchedBook.set(false);
     this.blueprint.set(null);
     this.isBlueprintExpanded.set(false);
     this.isLoadingBlueprint.set(false);
@@ -195,6 +212,10 @@ export class App {
     this.activeBook.set(null);
     this.canvasElement = null;
     this.annotations.set([]);
+    this.searchResults.set([]);
+    this.bookSearchQuery = '';
+    this.isSearchingBook.set(false);
+    this.hasSearchedBook.set(false);
     this.blueprint.set(null);
     this.isBlueprintExpanded.set(false);
     this.isLoadingBlueprint.set(false);
@@ -251,6 +272,37 @@ export class App {
         this.errorMessage.set(this.readError(error, 'Could not open the referenced chapter.'));
       }
     }
+  }
+
+  protected searchBook(event: Event): void {
+    event.preventDefault();
+    const book = this.activeBook();
+    const query = this.bookSearchQuery.trim();
+    if (!book || !query || this.isSearchingBook() || this.isLoadingPdf()) return;
+    const openVersion = this.openVersion;
+
+    this.isSearchingBook.set(true);
+    this.hasSearchedBook.set(true);
+    this.searchResults.set([]);
+    this.errorMessage.set('');
+    this.api.searchBook(book.id, query).subscribe({
+      next: (results) => {
+        if (this.activeBook()?.id === book.id && this.openVersion === openVersion) {
+          this.searchResults.set(results);
+          this.isSearchingBook.set(false);
+        }
+      },
+      error: (error: unknown) => {
+        if (this.activeBook()?.id === book.id && this.openVersion === openVersion) {
+          this.errorMessage.set(this.readError(error));
+          this.isSearchingBook.set(false);
+        }
+      },
+    });
+  }
+
+  protected async goToSearchResult(result: BookSearchResult): Promise<void> {
+    await this.goToBlueprintAnchor(result);
   }
 
   protected async goToPage(pageNumber: number): Promise<void> {
