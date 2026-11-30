@@ -55,6 +55,13 @@ export class App {
     this.books().reduce((sum, book) => sum + book.total_pages, 0),
   );
 
+  protected readonly booksInProgress = computed(
+    () =>
+      this.books().filter(
+        (book) => book.current_page > 1 && book.current_page < book.total_pages,
+      ).length,
+  );
+
   protected readonly currentAnnotations = computed(() =>
     this.annotations().filter(
       (item) => item.type === (this.selectedTab() === 'notes' ? 'note' : 'link'),
