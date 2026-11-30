@@ -221,6 +221,21 @@ def list_books() -> list[dict[str, object]]:
     return [serialize_book(book) for book in books]
 
 
+@app.delete("/api/books/{book_id}", status_code=204)
+def delete_book(book_id: str) -> None:
+    with database() as connection:
+        book = connection.execute(
+            "SELECT id FROM books WHERE id = ?", (book_id,)
+        ).fetchone()
+        if book is None:
+            raise HTTPException(status_code=404, detail="Book not found")
+
+        connection.execute(
+            "DELETE FROM book_search_content WHERE book_id = ?", (book_id,)
+        )
+        connection.execute("DELETE FROM books WHERE id = ?", (book_id,))
+
+
 @app.post("/api/books", status_code=201)
 async def upload_book(file: UploadFile = File(...)) -> dict[str, object]:
     original_filename = Path(file.filename or "book.pdf").name

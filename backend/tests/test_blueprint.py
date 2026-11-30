@@ -39,6 +39,100 @@ def valid_blueprint(anchor: dict[str, int]) -> dict[str, object]:
 
 
 class ReadingBlueprintTests(unittest.TestCase):
+    def test_removing_book_keeps_file_and_clears_its_library_data(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            upload_dir = data_dir / "books"
+            database_path = data_dir / "luminabook.sqlite3"
+            book_id = "book-to-remove"
+            stored_file = upload_dir / f"{book_id}.pdf"
+            with (
+                patch.object(main, "DATA_DIR", data_dir),
+                patch.object(main, "UPLOAD_DIR", upload_dir),
+                patch.object(main, "DATABASE_PATH", database_path),
+            ):
+                main.initialize_database()
+                stored_file.write_bytes(b"keep this file")
+                with main.database() as connection:
+                    connection.execute(
+                        """
+                        INSERT INTO books
+                            (id, title, original_filename, stored_filename, total_pages, current_page, file_type, progress_percent, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            book_id,
+                            "Book to remove",
+                            "original.pdf",
+                            stored_file.name,
+                            1,
+                            1,
+                            "pdf",
+                            100,
+                            "2026-01-01T00:00:00+00:00",
+                        ),
+                    )
+                    connection.execute(
+                        """
+                        INSERT INTO annotations
+                            (id, book_id, page_number, type, text, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            "note-to-remove",
+                            book_id,
+                            1,
+                            "note",
+                            "A saved note",
+                            "2026-01-01T00:00:00+00:00",
+                        ),
+                    )
+                    connection.execute(
+                        """
+                        INSERT INTO blueprints (book_id, content_json, updated_at)
+                        VALUES (?, ?, ?)
+                        """,
+                        (book_id, "{}", "2026-01-01T00:00:00+00:00"),
+                    )
+                    connection.execute(
+                        """
+                        INSERT INTO book_search_indexes (book_id, indexed_at)
+                        VALUES (?, ?)
+                        """,
+                        (book_id, "2026-01-01T00:00:00+00:00"),
+                    )
+                    connection.execute(
+                        """
+                        INSERT INTO book_search_content
+                            (book_id, anchor_number, content)
+                        VALUES (?, ?, ?)
+                        """,
+                        (book_id, "1", "searchable content"),
+                    )
+
+                main.delete_book(book_id)
+
+                with main.database() as connection:
+                    self.assertIsNone(
+                        connection.execute(
+                            "SELECT id FROM books WHERE id = ?", (book_id,)
+                        ).fetchone()
+                    )
+                    for table in (
+                        "annotations",
+                        "blueprints",
+                        "book_search_indexes",
+                        "book_search_content",
+                    ):
+                        self.assertIsNone(
+                            connection.execute(
+                                f"SELECT 1 FROM {table} WHERE book_id = ?",
+                                (book_id,),
+                            ).fetchone()
+                        )
+                self.assertTrue(stored_file.is_file())
+                self.assertEqual(stored_file.read_bytes(), b"keep this file")
+
     def test_excerpt_sampling_is_bounded_and_keeps_book_endpoints(self) -> None:
         sources = [
             {"page_number": page, "text": "x" * 2000}

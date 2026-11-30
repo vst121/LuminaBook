@@ -395,24 +395,34 @@
         } @else {
           <div class="book-grid">
             @for (book of filteredBooks(); track book.id; let i = $index) {
-              <button type="button" class="book-card" (click)="openBook(book)">
-                <div class="book-cover" [class]="'book-cover cover-' + (i % 5)">
-                  <span class="cover-kicker">LUMINABOOK</span>
-                  <span class="cover-symbol">{{ ['◉', '✳', '⌘', '◈', '✦'][i % 5] }}</span>
-                  <span class="cover-title">{{ book.title }}</span>
-                  <span class="cover-pages">{{ book.file_type === 'pdf' ? book.total_pages + ' PAGES' : 'EPUB EDITION' }}</span>
-                  <span class="cover-spine"></span>
-                </div>
-                <div class="book-info">
-                  <span class="book-category">{{ book.file_type === 'pdf' ? 'PDF · ' + book.total_pages + ' pages' : 'EPUB · Reflowable text' }}</span>
-                  <h3>{{ book.title }}</h3>
-                  <div class="book-progress-label">
-                    <span>{{ book.file_type === 'pdf' ? 'Page ' + book.current_page + ' of ' + book.total_pages : 'Reading progress' }}</span>
-                    <strong>{{ progress(book) }}%</strong>
+              <div class="book-card-wrapper">
+                <button type="button" class="book-card" (click)="openBook(book)">
+                  <div class="book-cover" [class]="'book-cover cover-' + (i % 5)">
+                    <span class="cover-kicker">LUMINABOOK</span>
+                    <span class="cover-symbol">{{ ['◉', '✳', '⌘', '◈', '✦'][i % 5] }}</span>
+                    <span class="cover-title">{{ book.title }}</span>
+                    <span class="cover-pages">{{ book.file_type === 'pdf' ? book.total_pages + ' PAGES' : 'EPUB EDITION' }}</span>
+                    <span class="cover-spine"></span>
                   </div>
-                  <div class="progress-track"><span [style.width.%]="progress(book)"></span></div>
-                </div>
-              </button>
+                  <div class="book-info">
+                    <span class="book-category">{{ book.file_type === 'pdf' ? 'PDF · ' + book.total_pages + ' pages' : 'EPUB · Reflowable text' }}</span>
+                    <h3>{{ book.title }}</h3>
+                    <div class="book-progress-label">
+                      <span>{{ book.file_type === 'pdf' ? 'Page ' + book.current_page + ' of ' + book.total_pages : 'Reading progress' }}</span>
+                      <strong>{{ progress(book) }}%</strong>
+                    </div>
+                    <div class="progress-track"><span [style.width.%]="progress(book)"></span></div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  class="icon-button delete-button"
+                  [attr.aria-label]="'Remove ' + book.title + ' from library'"
+                  title="Remove from library"
+                  [disabled]="deletingBookId() === book.id"
+                  (click)="removeBook(book)"
+                >×</button>
+              </div>
             }
           </div>
         }

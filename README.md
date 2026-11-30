@@ -5,6 +5,7 @@ A compact, local-first PDF reader for studying AI, Agentic AI, AI Harness, and A
 ## Features
 
 - Import PDF and EPUB books up to 50 MB
+- Remove books from the library without deleting their files from the computer
 - Read PDF pages or reflowable EPUB text in the browser
 - Search locally indexed full text and jump to matching PDF pages or EPUB chapters
 - Save reading position and see per-book progress

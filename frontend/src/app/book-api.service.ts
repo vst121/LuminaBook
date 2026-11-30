@@ -18,6 +18,10 @@ export class BookApiService {
     return this.http.get<Book[]>(`${this.baseUrl}/books`);
   }
 
+  removeBook(bookId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/books/${bookId}`);
+  }
+
   uploadBook(file: File): Observable<Book> {
     const formData = new FormData();
     formData.append('file', file);

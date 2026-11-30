@@ -62,6 +62,7 @@ export class App {
   protected readonly selectedTab = signal<'notes' | 'links' | 'search'>('notes');
   protected readonly isLoading = signal(true);
   protected readonly isUploading = signal(false);
+  protected readonly deletingBookId = signal<string | null>(null);
   protected readonly isSavingAnnotation = signal(false);
   protected readonly isLoadingPdf = signal(false);
   protected readonly errorMessage = signal('');
@@ -150,6 +151,27 @@ export class App {
       error: (error: unknown) => {
         this.errorMessage.set(this.readError(error));
         this.isUploading.set(false);
+      },
+    });
+  }
+
+  protected removeBook(book: Book): void {
+    if (this.deletingBookId()) return;
+    const confirmed = window.confirm(
+      `Remove "${book.title}" from your library? The original file on your computer will not be deleted. This also removes its saved progress, notes, links, and pre-reading guide.`,
+    );
+    if (!confirmed) return;
+
+    this.deletingBookId.set(book.id);
+    this.errorMessage.set('');
+    this.api.removeBook(book.id).subscribe({
+      next: () => {
+        this.books.update((books) => books.filter((item) => item.id !== book.id));
+        this.deletingBookId.set(null);
+      },
+      error: (error: unknown) => {
+        this.errorMessage.set(this.readError(error));
+        this.deletingBookId.set(null);
       },
     });
   }
