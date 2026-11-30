@@ -1,0 +1,222 @@
+<div class="app-shell">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="LuminaBook home" (click)="$event.preventDefault(); closeReader()">
+      <span class="brand-mark">L</span>
+      <span class="brand-name">lumina<span>book</span></span>
+    </a>
+    <div class="topbar-right">
+      <span class="local-badge"><span></span> Saved on this device</span>
+      @if (!activeBook()) {
+        <label class="button button-primary upload-button" [class.is-loading]="isUploading()">
+          <input type="file" accept="application/pdf,.pdf" (change)="onFileSelected($event)" [disabled]="isUploading()">
+          <span>{{ isUploading() ? 'Adding book…' : '+ Add a book' }}</span>
+        </label>
+      }
+    </div>
+  </header>
+
+  @if (errorMessage()) {
+    <div class="error-banner" role="alert">
+      <span>{{ errorMessage() }}</span>
+      <button type="button" class="icon-button" aria-label="Dismiss error" (click)="errorMessage.set('')">×</button>
+    </div>
+  }
+
+  @if (activeBook(); as book) {
+    <main class="reader-page">
+      <div class="reader-heading">
+        <button type="button" class="back-button" (click)="closeReader()">
+          <span aria-hidden="true">←</span> Library
+        </button>
+        <div class="reader-book-title">
+          <span class="eyebrow">NOW READING</span>
+          <h1>{{ book.title }}</h1>
+        </div>
+        <div class="reader-progress">
+          <div class="progress-label">
+            <span>Reading progress</span>
+            <strong>{{ totalPages() ? (currentPage() / totalPages() * 100 | number:'1.0-0') : 0 }}%</strong>
+          </div>
+          <div class="progress-track"><span [style.width.%]="totalPages() ? currentPage() / totalPages() * 100 : 0"></span></div>
+        </div>
+      </div>
+
+      <div class="reader-layout">
+        <section class="pdf-panel" aria-label="PDF reader">
+          <div class="pdf-toolbar">
+            <span class="file-label"><span class="pdf-icon">PDF</span>{{ book.original_filename }}</span>
+            <div class="page-controls">
+              <button type="button" class="icon-button" aria-label="Previous page" [disabled]="currentPage() <= 1" (click)="goToPage(currentPage() - 1)">‹</button>
+              <label class="page-input-label">
+                <input #pageInput type="number" min="1" [max]="totalPages()" [value]="currentPage()" (change)="onPageInput($event)" aria-label="Current page">
+                <span>of {{ totalPages() }}</span>
+              </label>
+              <button type="button" class="icon-button" aria-label="Next page" [disabled]="currentPage() >= totalPages()" (click)="goToPage(currentPage() + 1)">›</button>
+            </div>
+          </div>
+
+          <div class="pdf-stage">
+            <canvas #pdfCanvas aria-label="Current PDF page"></canvas>
+            @if (isLoadingPdf()) {
+              <div class="loading-state pdf-loading-overlay"><span class="spinner"></span><span>Opening your book…</span></div>
+            }
+          </div>
+          <div class="pdf-footer">
+            <span>Page {{ currentPage() }} of {{ totalPages() }}</span>
+            <span>Progress saves automatically</span>
+          </div>
+        </section>
+
+        <aside class="study-panel" aria-label="Page notes and links">
+          <div class="study-panel-heading">
+            <div>
+              <span class="eyebrow">YOUR STUDY SPACE</span>
+              <h2>Page {{ currentPage() }}</h2>
+            </div>
+            <span class="page-badge">{{ currentAnnotations().length }} {{ selectedTab() }}</span>
+          </div>
+
+          <div class="study-tabs" role="tablist" aria-label="Study items">
+            <button type="button" role="tab" [attr.aria-selected]="selectedTab() === 'notes'" [class.active]="selectedTab() === 'notes'" (click)="selectedTab.set('notes')">
+              Notes <span>{{ noteCount() }}</span>
+            </button>
+            <button type="button" role="tab" [attr.aria-selected]="selectedTab() === 'links'" [class.active]="selectedTab() === 'links'" (click)="selectedTab.set('links')">
+              Links <span>{{ linkCount() }}</span>
+            </button>
+          </div>
+
+          <form class="annotation-form" (submit)="saveAnnotation($event)">
+            @if (selectedTab() === 'notes') {
+              <label for="note-text">Add a note to this page</label>
+              <textarea id="note-text" name="note" [(ngModel)]="noteText" placeholder="Capture an idea, question, or key takeaway…" maxlength="5000" required></textarea>
+              <button type="submit" class="button button-primary form-submit" [disabled]="isSavingAnnotation() || !noteText.trim()">
+                {{ isSavingAnnotation() ? 'Saving…' : 'Save note' }}
+              </button>
+            } @else {
+              <label for="link-title">Save a useful link</label>
+              <input id="link-title" name="linkTitle" type="text" [(ngModel)]="linkText" placeholder="Link title" maxlength="5000" required>
+              <input name="linkUrl" type="url" [(ngModel)]="linkUrl" placeholder="https://…" maxlength="2048" required aria-label="Link URL">
+              <button type="submit" class="button button-primary form-submit" [disabled]="isSavingAnnotation() || !linkText.trim() || !linkUrl.trim()">
+                {{ isSavingAnnotation() ? 'Saving…' : 'Save link' }}
+              </button>
+            }
+          </form>
+
+          <div class="annotation-list">
+            @for (annotation of currentAnnotations(); track annotation.id) {
+              <article class="annotation-card">
+                <div class="annotation-meta">
+                  <span>{{ annotation.created_at | date:'MMM d, y' }}</span>
+                  <button type="button" class="icon-button delete-button" aria-label="Delete item" (click)="deleteAnnotation(annotation)">×</button>
+                </div>
+                @if (annotation.type === 'link' && annotation.url) {
+                  <a class="annotation-link" [href]="annotation.url" target="_blank" rel="noopener noreferrer">
+                    <span>{{ annotation.text }}</span><span aria-hidden="true">↗</span>
+                  </a>
+                  <span class="link-url">{{ annotation.url }}</span>
+                } @else {
+                  <p>{{ annotation.text }}</p>
+                }
+              </article>
+            } @empty {
+              <div class="empty-annotations">
+                <span class="empty-note-icon">{{ selectedTab() === 'notes' ? '✎' : '↗' }}</span>
+                <strong>No {{ selectedTab() }} on this page yet</strong>
+                <span>{{ selectedTab() === 'notes' ? 'Save a thought as you read.' : 'Keep related resources close by.' }}</span>
+              </div>
+            }
+          </div>
+        </aside>
+      </div>
+    </main>
+  } @else {
+    <main class="dashboard">
+      <section class="welcome-row">
+        <div>
+          <span class="eyebrow">YOUR PERSONAL READING SPACE</span>
+          <h1>Make room for <em>big ideas.</em></h1>
+          <p>A calm place to read, reflect, and connect the dots.</p>
+        </div>
+        <div class="welcome-decoration" aria-hidden="true">
+          <span class="orbit orbit-one"></span><span class="orbit orbit-two"></span><span class="orbit orbit-three"></span>
+          <span class="orbit-center">✳</span>
+        </div>
+      </section>
+
+      <section class="stats-row" aria-label="Library overview">
+        <article class="stat-card">
+          <span class="stat-icon book-stat">▤</span>
+          <div><strong>{{ books().length }}</strong><span>Books in library</span></div>
+        </article>
+        <article class="stat-card">
+          <span class="stat-icon page-stat">▧</span>
+          <div><strong>{{ totalLibraryPages() }}</strong><span>Pages to explore</span></div>
+        </article>
+        <article class="stat-card">
+          <span class="stat-icon note-stat">✎</span>
+          <div><strong>{{ books().length ? 'Ready' : 'Start' }}</strong><span>Your next big idea</span></div>
+        </article>
+      </section>
+
+      <section class="library-section">
+        <div class="section-heading">
+          <div>
+            <span class="eyebrow">COLLECT. READ. REMEMBER.</span>
+            <h2>Your library <span class="book-count">{{ books().length }}</span></h2>
+          </div>
+          @if (books().length > 0) {
+            <label class="search-box">
+              <span aria-hidden="true">⌕</span>
+              <input type="search" [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" placeholder="Search your books…" aria-label="Search books">
+            </label>
+          }
+        </div>
+
+        @if (isLoading()) {
+          <div class="loading-state library-loading"><span class="spinner"></span><span>Loading your library…</span></div>
+        } @else if (books().length === 0) {
+          <div class="empty-library">
+            <div class="empty-book-stack" aria-hidden="true"><span></span><span></span><span></span></div>
+            <span class="eyebrow">A FRESH PAGE</span>
+            <h3>Your next favorite idea starts here.</h3>
+            <p>Add a PDF to start reading. Your books and notes stay on this device.</p>
+            <label class="button button-primary upload-button">
+              <input type="file" accept="application/pdf,.pdf" (change)="onFileSelected($event)" [disabled]="isUploading()">
+              <span>{{ isUploading() ? 'Adding book…' : '+ Add your first book' }}</span>
+            </label>
+          </div>
+        } @else if (filteredBooks().length === 0) {
+          <div class="no-results">No books match “{{ searchQuery() }}”. Try another search.</div>
+        } @else {
+          <div class="book-grid">
+            @for (book of filteredBooks(); track book.id; let i = $index) {
+              <button type="button" class="book-card" (click)="openBook(book)">
+                <div class="book-cover" [class]="'book-cover cover-' + (i % 5)">
+                  <span class="cover-kicker">LUMINABOOK</span>
+                  <span class="cover-symbol">{{ ['◉', '✳', '⌘', '◈', '✦'][i % 5] }}</span>
+                  <span class="cover-title">{{ book.title }}</span>
+                  <span class="cover-pages">{{ book.total_pages }} PAGES</span>
+                  <span class="cover-spine"></span>
+                </div>
+                <div class="book-info">
+                  <span class="book-category">PDF · {{ book.total_pages }} pages</span>
+                  <h3>{{ book.title }}</h3>
+                  <div class="book-progress-label">
+                    <span>Page {{ book.current_page }} of {{ book.total_pages }}</span>
+                    <strong>{{ progress(book) }}%</strong>
+                  </div>
+                  <div class="progress-track"><span [style.width.%]="progress(book)"></span></div>
+                </div>
+              </button>
+            }
+          </div>
+        }
+      </section>
+
+      <footer class="dashboard-footer">
+        <span>Made for curious minds.</span>
+        <span>Local-first · Private by design</span>
+      </footer>
+    </main>
+  }
+</div>

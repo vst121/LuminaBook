@@ -2,11 +2,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import { Component, computed, ElementRef, inject, signal, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { GlobalWorkerOptions, getDocument, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { Annotation, Book } from './book.model';
 import { BookApiService } from './book-api.service';
-
-GlobalWorkerOptions.workerSrc = '/assets/pdfjs/pdf.worker.min.mjs';
 
 @Component({
   selector: 'app-root',
@@ -19,6 +17,7 @@ export class App {
   private pdfDocument: PDFDocumentProxy | null = null;
   private renderTask: RenderTask | null = null;
   private renderVersion = 0;
+  private openVersion = 0;
   private canvasElement: HTMLCanvasElement | null = null;
 
   @ViewChild('pdfCanvas')
@@ -37,13 +36,13 @@ export class App {
   protected readonly isSavingAnnotation = signal(false);
   protected readonly isLoadingPdf = signal(false);
   protected readonly errorMessage = signal('');
-  protected searchQuery = '';
+  protected readonly searchQuery = signal('');
   protected noteText = '';
   protected linkText = '';
   protected linkUrl = '';
 
   protected readonly filteredBooks = computed(() => {
-    const query = this.searchQuery.trim().toLowerCase();
+    const query = this.searchQuery().trim().toLowerCase();
     if (!query) return this.books();
     return this.books().filter(
       (book) =>
@@ -57,7 +56,15 @@ export class App {
   );
 
   protected readonly currentAnnotations = computed(() =>
-    this.annotations().filter((item) => item.type === this.selectedTab()),
+    this.annotations().filter(
+      (item) => item.type === (this.selectedTab() === 'notes' ? 'note' : 'link'),
+    ),
+  );
+  protected readonly noteCount = computed(
+    () => this.annotations().filter((item) => item.type === 'note').length,
+  );
+  protected readonly linkCount = computed(
+    () => this.annotations().filter((item) => item.type === 'link').length,
   );
 
   constructor() {
@@ -104,6 +111,7 @@ export class App {
 
   protected async openBook(book: Book): Promise<void> {
     this.closePdfDocument();
+    const openVersion = ++this.openVersion;
     this.activeBook.set(book);
     this.currentPage.set(book.current_page);
     this.totalPages.set(book.total_pages);
@@ -113,19 +121,29 @@ export class App {
     this.loadAnnotations(book.id, book.current_page);
 
     try {
-      this.pdfDocument = await getDocument(this.api.getPdfUrl(book.id)).promise;
+      const pdfjs = await import('pdfjs-dist');
+      pdfjs.GlobalWorkerOptions.workerSrc = '/assets/pdfjs/pdf.worker.min.mjs';
+      const document = await pdfjs.getDocument(this.api.getPdfUrl(book.id)).promise;
+      if (openVersion !== this.openVersion) {
+        await document.destroy();
+        return;
+      }
+      this.pdfDocument = document;
       this.totalPages.set(this.pdfDocument.numPages);
       this.currentPage.set(Math.min(book.current_page, this.pdfDocument.numPages));
       await this.renderCurrentPage();
       this.isLoadingPdf.set(false);
     } catch (error: unknown) {
-      this.errorMessage.set(this.readError(error, 'Could not open this PDF.'));
-      this.isLoadingPdf.set(false);
+      if (openVersion === this.openVersion) {
+        this.errorMessage.set(this.readError(error, 'Could not open this PDF.'));
+        this.isLoadingPdf.set(false);
+      }
     }
   }
 
   protected closeReader(): void {
     this.closePdfDocument();
+    this.isLoadingPdf.set(false);
     this.activeBook.set(null);
     this.canvasElement = null;
     this.annotations.set([]);
@@ -200,7 +218,11 @@ export class App {
 
   private loadAnnotations(bookId: string, pageNumber: number): void {
     this.api.getAnnotations(bookId, pageNumber).subscribe({
-      next: (items) => this.annotations.set(items),
+      next: (items) => {
+        if (this.activeBook()?.id === bookId && this.currentPage() === pageNumber) {
+          this.annotations.set(items);
+        }
+      },
       error: (error: unknown) => this.errorMessage.set(this.readError(error)),
     });
   }
@@ -236,6 +258,7 @@ export class App {
   }
 
   private closePdfDocument(): void {
+    this.openVersion += 1;
     this.renderVersion += 1;
     this.renderTask?.cancel();
     this.renderTask = null;

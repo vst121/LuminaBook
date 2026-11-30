@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
-import { Annotation, AnnotationInput, Book } from './book.model';
+import type { Annotation, AnnotationInput, Book } from './book.model';
 
 @Injectable({ providedIn: 'root' })
 export class BookApiService {
