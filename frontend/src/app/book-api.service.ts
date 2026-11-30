@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
-import type { Annotation, AnnotationInput, Book } from './book.model';
+import type { Annotation, AnnotationInput, Book, ReadingBlueprint } from './book.model';
 
 @Injectable({ providedIn: 'root' })
 export class BookApiService {
@@ -18,19 +18,24 @@ export class BookApiService {
     return this.http.post<Book>(`${this.baseUrl}/books`, formData);
   }
 
-  getPdfUrl(bookId: string): string {
-    return `${this.baseUrl}/books/${bookId}/pdf`;
+  getBookFileUrl(bookId: string, fileType: Book['file_type']): string {
+    const filePath = fileType === 'epub' ? 'content.epub' : 'file';
+    return `${this.baseUrl}/books/${bookId}/${filePath}`;
   }
 
-  updateProgress(bookId: string, pageNumber: number): Observable<{ current_page: number }> {
-    return this.http.put<{ current_page: number }>(`${this.baseUrl}/books/${bookId}/progress`, {
-      page_number: pageNumber,
-    });
+  updateProgress(
+    bookId: string,
+    progress: { page_number: number } | { progress_percent: number },
+  ): Observable<{ current_page: number; progress_percent: number }> {
+    return this.http.put<{ current_page: number; progress_percent: number }>(
+      `${this.baseUrl}/books/${bookId}/progress`,
+      progress,
+    );
   }
 
-  getAnnotations(bookId: string, pageNumber: number): Observable<Annotation[]> {
+  getAnnotations(bookId: string, pageNumber?: number): Observable<Annotation[]> {
     return this.http.get<Annotation[]>(`${this.baseUrl}/books/${bookId}/annotations`, {
-      params: { page_number: pageNumber },
+      params: pageNumber === undefined ? {} : { page_number: pageNumber },
     });
   }
 
@@ -40,5 +45,13 @@ export class BookApiService {
 
   deleteAnnotation(annotationId: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/annotations/${annotationId}`);
+  }
+
+  getBlueprint(bookId: string): Observable<ReadingBlueprint | null> {
+    return this.http.get<ReadingBlueprint | null>(`${this.baseUrl}/books/${bookId}/blueprint`);
+  }
+
+  generateBlueprint(bookId: string): Observable<ReadingBlueprint> {
+    return this.http.post<ReadingBlueprint>(`${this.baseUrl}/books/${bookId}/blueprint`, {});
   }
 }

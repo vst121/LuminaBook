@@ -789,6 +789,18 @@
   white-space: nowrap;
 }
 
+.blueprint-trigger {
+  margin-top: 7px;
+  padding: 0;
+  border: 0;
+  color: #60795d;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+}
+
 .reader-progress {
   width: 100%;
   max-width: 270px;
@@ -805,6 +817,108 @@
   grid-template-columns: minmax(0, 1fr) 340px;
   align-items: start;
   gap: 21px;
+}
+
+.blueprint-panel {
+  margin-top: 18px;
+  padding: 22px 24px;
+  background: #fff;
+  border: 1px solid #e4e9df;
+  border-radius: 12px;
+}
+
+.blueprint-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.blueprint-header h2 {
+  margin: 4px 0 3px;
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.blueprint-panel p {
+  margin: 0;
+  color: #67695f;
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.blueprint-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.blueprint-privacy {
+  margin: 15px 0;
+  padding: 9px 11px;
+  color: #7a796d;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.blueprint-thesis {
+  padding: 14px 16px;
+  background: #f0f4ed;
+  border-left: 3px solid #779174;
+  border-radius: 0 8px 8px 0;
+}
+
+.blueprint-thesis p {
+  margin: 5px 0 0;
+  font-size: 14px;
+}
+
+.blueprint-grid {
+  margin-top: 17px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 17px;
+}
+
+.blueprint-section h3 {
+  margin: 0 0 8px;
+  color: #45483f;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.blueprint-section ol {
+  margin: 0;
+  padding-left: 19px;
+}
+
+.blueprint-section li {
+  padding: 0 0 8px 2px;
+}
+
+.blueprint-references {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.blueprint-references button {
+  padding: 4px 7px;
+  border: 1px solid #e3e9df;
+  border-radius: 5px;
+  color: #557151;
+  background: #f5f8f2;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+}
+
+.blueprint-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: center;
 }
 
 .pdf-panel,
@@ -847,6 +961,11 @@
   font-size: 8px;
   font-weight: 700;
   letter-spacing: 0.3px;
+}
+
+.epub-file-icon {
+  color: #64734f;
+  background: #eff3e8;
 }
 
 .page-controls {
@@ -892,6 +1011,34 @@
   height: auto;
   background: #fff;
   box-shadow: 0 4px 18px #28271e1f;
+}
+
+.epub-stage {
+  height: min(76vh, 850px);
+  min-height: 560px;
+  padding: 22px;
+  align-items: stretch;
+  background: #ecebe5;
+}
+
+.epub-reader {
+  min-width: 0;
+  min-height: 100%;
+  flex: 1;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 4px 18px #28271e1f;
+}
+
+.epub-reader iframe {
+  border: 0;
+}
+
+.epub-location-label {
+  min-width: 112px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 10px;
 }
 
 .loading-state {
@@ -1304,6 +1451,20 @@
     font-size: 19px;
   }
 
+  .blueprint-panel {
+    padding: 18px;
+  }
+
+  .blueprint-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .blueprint-grid {
+    grid-template-columns: 1fr;
+    gap: 13px;
+  }
+
   .reader-layout {
     grid-template-columns: 1fr;
     gap: 16px;
@@ -1316,6 +1477,12 @@
 
   .pdf-stage .loading-state {
     min-height: 370px;
+  }
+
+  .epub-stage {
+    height: 68vh;
+    min-height: 470px;
+    padding: 12px 8px;
   }
 
   .study-panel {

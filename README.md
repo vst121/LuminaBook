@@ -4,11 +4,24 @@ A compact, local-first PDF reader for studying AI, Agentic AI, AI Harness, and A
 
 ## Features
 
-- Import PDF books up to 50 MB
-- Read pages in the browser and jump between pages
+- Import PDF and EPUB books up to 50 MB
+- Read PDF pages or reflowable EPUB text in the browser
 - Save reading position and see per-book progress
-- Attach notes and useful links to individual pages
+- Attach notes and useful links to PDF pages or EPUB reading locations
+- Generate and save a pre-reading guide with a central thesis, linked claims, key questions, and slow-read/skim suggestions
 - Keep the library, PDFs, progress, notes, and links in local files and SQLite
+
+## Configure the pre-reading blueprint
+
+The blueprint feature uses a hosted, OpenAI-compatible chat-completions API. Configure these environment variables in the same PowerShell window used to run the API:
+
+```powershell
+$env:LUMINABOOK_AI_BASE_URL = "https://your-provider.example/v1"
+$env:LUMINABOOK_AI_API_KEY = "<your-api-key>"
+$env:LUMINABOOK_AI_MODEL = "<model-name>"
+```
+
+Then start FastAPI as usual. The API key remains on the backend. Book text is extracted and sent to the configured provider only when you choose to build or regenerate a blueprint; up to 24 representative pages or EPUB chapters are included. Blueprints are saved locally with the book. PDF references link to pages, and EPUB references link to chapters.
 
 ## Run the API
 

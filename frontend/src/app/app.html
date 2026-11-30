@@ -8,7 +8,7 @@
       <span class="local-badge"><span></span> Saved on this device</span>
       @if (!activeBook()) {
         <label class="button button-primary upload-button" [class.is-loading]="isUploading()">
-          <input type="file" accept="application/pdf,.pdf" (change)="onFileSelected($event)" [disabled]="isUploading()">
+          <input type="file" accept=".pdf,.epub,application/pdf,application/epub+zip" (change)="onFileSelected($event)" [disabled]="isUploading()">
           <span>{{ isUploading() ? 'Adding book…' : '+ Add a book' }}</span>
         </label>
       }
@@ -31,38 +31,159 @@
         <div class="reader-book-title">
           <span class="eyebrow">NOW READING</span>
           <h1>{{ book.title }}</h1>
+          <button type="button" class="blueprint-trigger" [attr.aria-expanded]="isBlueprintExpanded()" (click)="toggleBlueprint()">
+            <span aria-hidden="true">◷</span> Pre-reading guide
+          </button>
         </div>
         <div class="reader-progress">
           <div class="progress-label">
             <span>Reading progress</span>
-            <strong>{{ totalPages() ? (currentPage() / totalPages() * 100 | number:'1.0-0') : 0 }}%</strong>
+            <strong>{{ readingPercent() | number:'1.0-0' }}%</strong>
           </div>
-          <div class="progress-track"><span [style.width.%]="totalPages() ? currentPage() / totalPages() * 100 : 0"></span></div>
+          <div class="progress-track"><span [style.width.%]="readingPercent()"></span></div>
         </div>
       </div>
 
-      <div class="reader-layout">
-        <section class="pdf-panel" aria-label="PDF reader">
-          <div class="pdf-toolbar">
-            <span class="file-label"><span class="pdf-icon">PDF</span>{{ book.original_filename }}</span>
-            <div class="page-controls">
-              <button type="button" class="icon-button" aria-label="Previous page" [disabled]="currentPage() <= 1" (click)="goToPage(currentPage() - 1)">‹</button>
-              <label class="page-input-label">
-                <input #pageInput type="number" min="1" [max]="totalPages()" [value]="currentPage()" (change)="onPageInput($event)" aria-label="Current page">
-                <span>of {{ totalPages() }}</span>
-              </label>
-              <button type="button" class="icon-button" aria-label="Next page" [disabled]="currentPage() >= totalPages()" (click)="goToPage(currentPage() + 1)">›</button>
+      @if (isBlueprintExpanded()) {
+          <section class="blueprint-panel" aria-label="Pre-reading guide">
+            <div class="blueprint-header">
+              <div>
+                <span class="eyebrow">BEFORE YOU READ</span>
+                <h2>Pre-reading guide</h2>
+                <p>Get the book’s main argument, key questions, and reading priorities before you begin.</p>
+              </div>
+              <div class="blueprint-actions">
+                @if (blueprint(); as savedBlueprint) {
+                  <span class="blueprint-updated">Updated {{ savedBlueprint.updated_at | date:'MMM d, y · h:mm a' }}</span>
+                }
+                <button type="button" class="button button-primary blueprint-generate" [disabled]="isGeneratingBlueprint() || isLoadingBlueprint()" (click)="generateBlueprint()">
+                  {{ isGeneratingBlueprint() ? 'Building…' : blueprint() ? 'Regenerate' : 'Build blueprint' }}
+                </button>
+              </div>
             </div>
+
+            <p class="blueprint-privacy">
+              When you build it, representative text from this book is sent to your configured hosted AI provider. Your API key stays on the server.
+            </p>
+
+            @if (isLoadingBlueprint() && !blueprint()) {
+              <div class="blueprint-status loading-state"><span class="spinner"></span><span>Checking for a saved blueprint…</span></div>
+            } @else if (isGeneratingBlueprint()) {
+              <div class="blueprint-status loading-state"><span class="spinner"></span><span>Reading selected passages and building your guide…</span></div>
+            } @else if (blueprint(); as savedBlueprint) {
+              <div class="blueprint-thesis">
+                <span class="eyebrow">THE CENTRAL THESIS</span>
+                <p>{{ savedBlueprint.thesis }}</p>
+              </div>
+              <div class="blueprint-grid">
+                <section class="blueprint-section blueprint-claims">
+                  <h3>Core claims</h3>
+                  <ol>
+                    @for (claim of savedBlueprint.claims; track $index) {
+                      <li>
+                        <p>{{ claim.text }}</p>
+                        <div class="blueprint-references">
+                          @for (anchor of claim.anchors; track $index) {
+                            <button type="button" (click)="goToBlueprintAnchor(anchor)">
+                              {{ anchor.page_number ? 'Page ' + anchor.page_number : 'Chapter ' + anchor.chapter_number }}
+                            </button>
+                          }
+                        </div>
+                      </li>
+                    }
+                  </ol>
+                </section>
+
+                <section class="blueprint-section">
+                  <h3>Questions to carry</h3>
+                  <ol>
+                    @for (question of savedBlueprint.questions; track $index) {
+                      <li><p>{{ question }}</p></li>
+                    }
+                  </ol>
+                </section>
+
+                <section class="blueprint-section">
+                  <h3>Read slowly</h3>
+                  @for (focus of savedBlueprint.slow_read; track $index) {
+                    <article class="blueprint-focus">
+                      <strong>{{ focus.title }}</strong>
+                      <p>{{ focus.reason }}</p>
+                      <div class="blueprint-references">
+                        @for (anchor of focus.anchors; track $index) {
+                          <button type="button" (click)="goToBlueprintAnchor(anchor)">
+                            {{ anchor.page_number ? 'Page ' + anchor.page_number : 'Chapter ' + anchor.chapter_number }}
+                          </button>
+                        }
+                      </div>
+                    </article>
+                  }
+                </section>
+
+                <section class="blueprint-section">
+                  <h3>Skim</h3>
+                  @for (focus of savedBlueprint.skim; track $index) {
+                    <article class="blueprint-focus">
+                      <strong>{{ focus.title }}</strong>
+                      <p>{{ focus.reason }}</p>
+                      <div class="blueprint-references">
+                        @for (anchor of focus.anchors; track $index) {
+                          <button type="button" (click)="goToBlueprintAnchor(anchor)">
+                            {{ anchor.page_number ? 'Page ' + anchor.page_number : 'Chapter ' + anchor.chapter_number }}
+                          </button>
+                        }
+                      </div>
+                    </article>
+                  }
+                </section>
+              </div>
+            } @else {
+              <div class="blueprint-empty blueprint-status">
+                <strong>Know the argument before you dive in.</strong>
+                <span>Build a thesis, page-linked claims, guiding questions, and a reading plan.</span>
+              </div>
+            }
+          </section>
+      }
+
+      <div class="reader-layout">
+        <section class="pdf-panel" [attr.aria-label]="book.file_type === 'pdf' ? 'PDF reader' : 'EPUB reader'">
+          <div class="pdf-toolbar">
+            <span class="file-label"><span class="pdf-icon" [class.epub-file-icon]="book.file_type === 'epub'">{{ book.file_type | uppercase }}</span>{{ book.original_filename }}</span>
+            @if (book.file_type === 'pdf') {
+              <div class="page-controls">
+                <button type="button" class="icon-button" aria-label="Previous page" [disabled]="currentPage() <= 1" (click)="goToPage(currentPage() - 1)">‹</button>
+                <label class="page-input-label">
+                  <input #pageInput type="number" min="1" [max]="totalPages()" [value]="currentPage()" (change)="onPageInput($event)" aria-label="Current page">
+                  <span>of {{ totalPages() }}</span>
+                </label>
+                <button type="button" class="icon-button" aria-label="Next page" [disabled]="currentPage() >= totalPages()" (click)="goToPage(currentPage() + 1)">›</button>
+              </div>
+            } @else {
+              <div class="page-controls">
+                <button type="button" class="icon-button" aria-label="Previous reading location" [disabled]="currentLocation() <= 1" (click)="moveEpub(-1)">‹</button>
+                <span class="epub-location-label">Location {{ currentLocation() }} of {{ totalLocations() }}</span>
+                <button type="button" class="icon-button" aria-label="Next reading location" [disabled]="currentLocation() >= totalLocations()" (click)="moveEpub(1)">›</button>
+              </div>
+            }
           </div>
 
-          <div class="pdf-stage">
-            <canvas #pdfCanvas aria-label="Current PDF page"></canvas>
+          <div class="pdf-stage" [class.epub-stage]="book.file_type === 'epub'">
+            @if (book.file_type === 'pdf') {
+              <canvas #pdfCanvas aria-label="Current PDF page"></canvas>
+            } @else {
+              <div #epubReader class="epub-reader" aria-label="Current EPUB content"></div>
+            }
             @if (isLoadingPdf()) {
               <div class="loading-state pdf-loading-overlay"><span class="spinner"></span><span>Opening your book…</span></div>
             }
           </div>
           <div class="pdf-footer">
-            <span>Page {{ currentPage() }} of {{ totalPages() }}</span>
+            @if (book.file_type === 'pdf') {
+              <span>Page {{ currentPage() }} of {{ totalPages() }}</span>
+            } @else {
+              <span>Chapter {{ currentChapter() }} of {{ book.total_pages }}</span>
+            }
             <span>Progress saves automatically</span>
           </div>
         </section>
@@ -71,7 +192,7 @@
           <div class="study-panel-heading">
             <div>
               <span class="eyebrow">YOUR STUDY SPACE</span>
-              <h2>Page {{ currentPage() }}</h2>
+              <h2>{{ book.file_type === 'pdf' ? 'Page ' + currentPage() : 'Location ' + currentLocation() }}</h2>
             </div>
             <span class="page-badge">{{ currentAnnotations().length }} {{ selectedTab() }}</span>
           </div>
@@ -89,14 +210,14 @@
             @if (selectedTab() === 'notes') {
               <label for="note-text">Add a note to this page</label>
               <textarea id="note-text" name="note" [(ngModel)]="noteText" placeholder="Capture an idea, question, or key takeaway…" maxlength="5000" required></textarea>
-              <button type="submit" class="button button-primary form-submit" [disabled]="isSavingAnnotation() || !noteText.trim()">
+              <button type="submit" class="button button-primary form-submit" [disabled]="isSavingAnnotation() || !noteText.trim() || (book.file_type === 'epub' && !currentEpubCfi())">
                 {{ isSavingAnnotation() ? 'Saving…' : 'Save note' }}
               </button>
             } @else {
               <label for="link-title">Save a useful link</label>
               <input id="link-title" name="linkTitle" type="text" [(ngModel)]="linkText" placeholder="Link title" maxlength="5000" required>
               <input name="linkUrl" type="url" [(ngModel)]="linkUrl" placeholder="https://…" maxlength="2048" required aria-label="Link URL">
-              <button type="submit" class="button button-primary form-submit" [disabled]="isSavingAnnotation() || !linkText.trim() || !linkUrl.trim()">
+              <button type="submit" class="button button-primary form-submit" [disabled]="isSavingAnnotation() || !linkText.trim() || !linkUrl.trim() || (book.file_type === 'epub' && !currentEpubCfi())">
                 {{ isSavingAnnotation() ? 'Saving…' : 'Save link' }}
               </button>
             }
@@ -176,7 +297,7 @@
           <span class="stat-icon page-stat" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none"><path d="M6 3.75h8.5L19 8.3v11.95H6V3.75Z"/><path d="M14 4v5h4.5M9 13h7M9 16.5h7"/></svg>
           </span>
-          <div><strong>{{ totalLibraryPages() }}</strong><span>Pages to explore</span></div>
+          <div><strong>{{ totalLibraryPages() }}</strong><span>PDF pages to explore</span></div>
         </article>
         <article class="stat-card">
           <span class="stat-icon note-stat" aria-hidden="true">
@@ -217,11 +338,11 @@
               <h3>Your next big idea is a book away.</h3>
               <p>Bring your AI reading together. Upload a PDF and keep your progress, notes, and references close.</p>
               <label class="button button-primary upload-button">
-                <input type="file" accept="application/pdf,.pdf" (change)="onFileSelected($event)" [disabled]="isUploading()">
-                <span>{{ isUploading() ? 'Adding book…' : 'Choose a PDF' }}</span>
+                <input type="file" accept=".pdf,.epub,application/pdf,application/epub+zip" (change)="onFileSelected($event)" [disabled]="isUploading()">
+                <span>{{ isUploading() ? 'Adding book…' : 'Choose a book' }}</span>
                 <span class="button-arrow" aria-hidden="true">↗</span>
               </label>
-              <span class="upload-hint">PDF files up to 50 MB · Stored locally on this device</span>
+              <span class="upload-hint">PDF or EPUB files up to 50 MB · Stored locally on this device</span>
             </div>
           </div>
         } @else if (filteredBooks().length === 0) {
@@ -234,14 +355,14 @@
                   <span class="cover-kicker">LUMINABOOK</span>
                   <span class="cover-symbol">{{ ['◉', '✳', '⌘', '◈', '✦'][i % 5] }}</span>
                   <span class="cover-title">{{ book.title }}</span>
-                  <span class="cover-pages">{{ book.total_pages }} PAGES</span>
+                  <span class="cover-pages">{{ book.file_type === 'pdf' ? book.total_pages + ' PAGES' : 'EPUB EDITION' }}</span>
                   <span class="cover-spine"></span>
                 </div>
                 <div class="book-info">
-                  <span class="book-category">PDF · {{ book.total_pages }} pages</span>
+                  <span class="book-category">{{ book.file_type === 'pdf' ? 'PDF · ' + book.total_pages + ' pages' : 'EPUB · Reflowable text' }}</span>
                   <h3>{{ book.title }}</h3>
                   <div class="book-progress-label">
-                    <span>Page {{ book.current_page }} of {{ book.total_pages }}</span>
+                    <span>{{ book.file_type === 'pdf' ? 'Page ' + book.current_page + ' of ' + book.total_pages : 'Reading progress' }}</span>
                     <strong>{{ progress(book) }}%</strong>
                   </div>
                   <div class="progress-track"><span [style.width.%]="progress(book)"></span></div>
